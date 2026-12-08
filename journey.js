@@ -36,6 +36,9 @@ let activeRegion = null;
 let loadToken = 0;
 
 const regionSelect = document.getElementById("region-select");
+const app = document.getElementById("journey-app");
+const welcome = document.getElementById("welcome");
+const welcomeRegions = document.getElementById("welcome-regions");
 const emptyIndex = document.getElementById("empty-index");
 const board = document.getElementById("board-scroll");
 const matrix = document.getElementById("journey-matrix");
@@ -724,9 +727,10 @@ async function loadRegion(region) {
   activeRegion = region;
   ready = false;
   currentStage = 0;
+  app.classList.remove("no-region");
+  welcome.hidden = true;
   renderMatrix();
   board.scrollTo({ left: 0, top: 0 });
-  document.title = `${region.name} referral journey`;
   boardStatus.textContent = `Loading ${region.name} pathway…`;
   renderStageNav();
   updateControls();
@@ -756,7 +760,33 @@ async function loadRegion(region) {
 }
 
 function findRegion(id) {
-  return regions.find((region) => region.id === id) || regions[0];
+  return regions.find((region) => region.id === id) || null;
+}
+
+// Reflect the chosen region in the URL so a stage view can be shared directly.
+function setRegionParam(region) {
+  const url = new URL(location.href);
+  if (region) url.searchParams.set("region", region.id);
+  else url.searchParams.delete("region");
+  history.replaceState(null, "", url);
+}
+
+function selectRegion(region) {
+  regionSelect.value = region ? region.id : "";
+  setRegionParam(region);
+  if (region) loadRegion(region);
+  else showWelcome();
+}
+
+// With no region chosen, show the introduction instead of an empty board.
+function showWelcome() {
+  loadToken += 1;
+  activeRegion = null;
+  ready = false;
+  currentStage = 0;
+  app.classList.add("no-region");
+  welcome.hidden = false;
+  updateControls();
 }
 
 function initRegions() {
@@ -764,23 +794,30 @@ function initRegions() {
     boardStatus.textContent = "No regions are configured in regions/regions.js.";
     return;
   }
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Choose a region";
+  regionSelect.append(placeholder);
   for (const region of regions) {
     const option = document.createElement("option");
     option.value = region.id;
     option.textContent = region.name;
     regionSelect.append(option);
+
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "welcome-region";
+    const name = document.createElement("span");
+    name.textContent = region.name;
+    const arrow = document.createElement("span");
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "→";
+    card.append(name, arrow);
+    card.addEventListener("click", () => selectRegion(region));
+    welcomeRegions.append(card);
   }
-  regionSelect.disabled = regions.length < 2;
-  const initial = findRegion(new URLSearchParams(location.search).get("region"));
-  regionSelect.value = initial.id;
-  regionSelect.addEventListener("change", () => {
-    const region = findRegion(regionSelect.value);
-    const url = new URL(location.href);
-    url.searchParams.set("region", region.id);
-    history.replaceState(null, "", url);
-    loadRegion(region);
-  });
-  loadRegion(initial);
+  regionSelect.addEventListener("change", () => selectRegion(findRegion(regionSelect.value)));
+  selectRegion(findRegion(new URLSearchParams(location.search).get("region")));
 }
 
 renderStageNav();

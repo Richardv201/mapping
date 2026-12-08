@@ -10,7 +10,7 @@ The app fetches the SVG, so serve it over HTTP rather than opening the file dire
 python -m http.server 8765
 ```
 
-Then open <http://127.0.0.1:8765/index.html>. A region can be linked directly with `?region=<id>`, e.g. `?region=northumbria`.
+Then open <http://127.0.0.1:8765/index.html>. Without a region in the URL the app shows an introduction and asks the user to choose one. A region can be linked directly with `?region=<id>`, e.g. `?region=east-midlands`. The page title is always "Animated referral map", so copied links are labelled the same for every region.
 
 ## Adding a region
 

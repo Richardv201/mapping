@@ -263,6 +263,27 @@ body {
 .source-tag--rtt { background: #8538d3 !important; color: #fff !important; }
 .journey-links { position: absolute; z-index: 0; inset: 0 auto auto 0; overflow: visible; pointer-events: none; }
 .journey-links path { fill: none; stroke: #005eb8; stroke-width: 2.4; stroke-linecap: round; opacity: .9; }
+/* Introduction shown until a region is chosen. */
+.no-region .journey-board,
+.no-region .stage-nav,
+.no-region .action-group,
+.no-region .zoom-controls,
+.no-region .journey-progress { display: none; }
+.welcome { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr); gap: 40px; margin-top: 24px; padding: 32px 36px; border: 1px solid var(--green-dark); border-top: 6px solid var(--green-dark); border-radius: 6px; background: var(--paper); }
+.welcome[hidden] { display: none; }
+.welcome h2 { margin: 0 0 12px; color: var(--green-dark); font-family: "Aptos Display", Aptos, "Segoe UI", sans-serif; font-size: 26px; font-weight: 700; }
+.welcome p { margin: 0 0 18px; color: var(--ink); font-size: 16px; line-height: 1.55; }
+.welcome-steps { display: grid; gap: 10px; margin: 0; padding-left: 22px; color: var(--ink); font-size: 15px; line-height: 1.5; }
+.welcome-steps li::marker { color: var(--green); font-weight: 700; }
+.welcome-steps strong { color: var(--green-dark); }
+.welcome-regions h3 { margin: 0 0 12px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.welcome-region-list { display: grid; gap: 10px; }
+.welcome .welcome-region { display: flex; min-height: 56px; align-items: center; justify-content: space-between; padding: 0 18px; border: 2px solid var(--green); border-radius: 6px; background: var(--green-light); color: var(--green-dark); cursor: pointer; font: inherit; font-size: 17px; font-weight: 700; text-align: left; transition: background-color 140ms ease, color 140ms ease; }
+.welcome .welcome-region:hover,
+.welcome .welcome-region:focus-visible { background: var(--green-dark); border-color: var(--green-dark); color: #fff; }
+@media (max-width: 760px) {
+  .welcome { grid-template-columns: 1fr; gap: 24px; padding: 22px 18px; }
+}
 /* Mirrored journey controls along the bottom edge of the board. */
 .board-controls { padding: 14px 18px 4px; border-top: 3px solid var(--green-dark); background: #fff; }
 .board-controls[hidden] { display: none; }

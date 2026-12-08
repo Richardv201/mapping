@@ -4,8 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#003087">
-  <title>Referral journey</title>
-  <link rel="stylesheet" href="journey.css?v=13">
+  <title>Animated referral map</title>
+  <meta name="description" content="An interactive, stage-by-stage view of the referral pathway across the teams involved in a patient's care.">
+  <meta property="og:title" content="Animated referral map">
+  <meta property="og:description" content="An interactive, stage-by-stage view of the referral pathway across the teams involved in a patient's care.">
+  <link rel="stylesheet" href="journey.css?v=15">
 </head>
 <body>
   <main class="journey-app" id="journey-app">
@@ -41,6 +44,22 @@
       </div>
     </section>
     <nav class="stage-nav" aria-label="Go to journey stage"></nav>
+
+    <section class="welcome" id="welcome" aria-labelledby="welcome-heading" hidden>
+      <div class="welcome-copy">
+        <h2 id="welcome-heading">About this map</h2>
+        <p>This map shows how a referral moves between the patient and the teams involved in their care, stage by stage, and where responsibility is clear, shared or missing.</p>
+        <ol class="welcome-steps">
+          <li><strong>Choose a region</strong> to load its referral pathway.</li>
+          <li><strong>Begin the journey</strong> and step through it one stage at a time.</li>
+          <li><strong>Open any card</strong> to read more, or use <strong>Analysis</strong> for handoffs, visibility, policy and opportunities at each stage.</li>
+        </ol>
+      </div>
+      <div class="welcome-regions">
+        <h3>Choose a region</h3>
+        <div class="welcome-region-list" id="welcome-regions"></div>
+      </div>
+    </section>
 
     <section class="journey-board" aria-labelledby="board-heading">
       <div class="board-heading">
@@ -85,6 +104,6 @@
   </main>
 
   <script src="regions/regions.js"></script>
-  <script src="journey.js?v=8" defer></script>
+  <script src="journey.js?v=9" defer></script>
 </body>
 </html>

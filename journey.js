@@ -1,27 +1,5 @@
-// Store source-derived content by role, stage, and analysis layer.
-const roleNames = [
-  "Patient",
-  "Referring clinician",
-  "Referring admin",
-  "Receiving clinician",
-  "Contact centre and booking",
-  "RTT and funding team"
-];
-
-const stageTotal = 10;
-const stageTitles = [
-  "",
-  "Need identified",
-  "Referral created",
-  "Referral received",
-  "Triage and advice",
-  "Booking and preparation",
-  "Waiting and RTT",
-  "Seen and followed up",
-  "Onward to another trust",
-  "Funding and prior approval",
-  "Complete and close"
-];
+const regions = window.JOURNEY_REGIONS || [];
+const defaultStageTotal = 10;
 const sourceTagColors = {
   EPR: "epr",
   PH: "phone",
@@ -40,29 +18,39 @@ const sourceTagLabels = {
   LTR: "Letter",
   EML: "Email"
 };
-const roleEvents = roleNames.map(() => Array.from({ length: stageTotal + 1 }, () => []));
-const responsibilityByStage = Array(stageTotal + 1).fill(null);
 const analysisLayerDefinitions = [
   { key: "handoffs", title: "Handoffs", itemName: "Handoffs", rowName: "Handoffs" },
   { key: "visibility", title: "Visibility / audit trail", itemName: "Visibility", rowName: "Visibility" },
   { key: "policy", title: "Policy / clinical safety", itemName: "Policy and clinical safety", rowName: "Policy and clinical safety" },
   { key: "opportunities", title: "Opportunities", itemName: "Opportunity", rowName: "Opportunities" }
 ];
-const analysisLayerData = Object.fromEntries(
-  analysisLayerDefinitions.map((layer) => [layer.key, Array(stageTotal + 1).fill(null)])
-);
+// Source-derived content for the active region, indexed by role, stage, and analysis layer.
+let roleNames = [];
+let stageTotal = defaultStageTotal;
+let stageTitles = [];
+let roleEvents = [];
+let responsibilityByStage = [];
+let analysisLayerData = {};
+const regionCache = new Map();
+let activeRegion = null;
+let loadToken = 0;
+
+const regionSelect = document.getElementById("region-select");
+const emptyIndex = document.getElementById("empty-index");
 const board = document.getElementById("board-scroll");
 const matrix = document.getElementById("journey-matrix");
 const matrixGrid = document.getElementById("matrix-grid");
 const linksSvg = document.getElementById("journey-links");
 const emptyBoard = document.getElementById("empty-board");
-const stageNav = document.getElementById("stage-nav");
-const nextButton = document.getElementById("next-button");
-const previousButton = document.getElementById("previous-button");
-const progressTrack = document.querySelector("#journey-app [role='progressbar']");
-const progressLabel = document.getElementById("progress-label");
-const progressNumber = document.getElementById("progress-number");
-const progressBar = document.getElementById("progress-bar");
+// Controls are mirrored above and below the board, so each is a list of elements.
+const stageNavs = document.querySelectorAll(".stage-nav");
+const nextButtons = document.querySelectorAll('[data-journey="next"]');
+const previousButtons = document.querySelectorAll('[data-journey="previous"]');
+const resetButtons = document.querySelectorAll('[data-journey="reset"]');
+const progressTracks = document.querySelectorAll(".progress-track");
+const progressLabels = document.querySelectorAll(".progress-label");
+const progressNumbers = document.querySelectorAll(".progress-number");
+const boardControls = document.querySelector(".board-controls");
 const boardStatus = document.getElementById("board-status");
 const zoomLabel = document.getElementById("zoom-label");
 
@@ -151,7 +139,7 @@ function makeWorkaroundEvent(group) {
 }
 
 // Extract responsibility and analysis rows into stage-indexed records.
-function buildResponsibilityData(svgDocument) {
+function buildResponsibilityData(svgDocument, data) {
   const row = [...svgDocument.querySelectorAll("g[id^='Row']")]
     .find((group) => group.id.includes("Responsibility overview"));
   if (!row) return;
@@ -160,7 +148,7 @@ function buildResponsibilityData(svgDocument) {
     const match = group.id.match(/^Responsibility\s+(\d+)$/);
     if (!match) continue;
     const stage = Number(match[1]);
-    if (stage < 1 || stage > stageTotal) continue;
+    if (stage < 1 || stage > data.stageTotal) continue;
 
     const labels = [...group.querySelectorAll("path[id]")]
       .map((path) => normalizeSvgLabel(path.id))
@@ -168,7 +156,7 @@ function buildResponsibilityData(svgDocument) {
     const header = labels.find((text) => /^(?:CLEAR|GAP|SHARED \/ ASSUMED)$/i.test(text));
     if (!header) continue;
 
-    responsibilityByStage[stage] = {
+    data.responsibilityByStage[stage] = {
       header,
       body: labels.filter((text) => text !== header).join(" "),
       tone: header === "CLEAR" ? "clear" : header === "GAP" ? "gap" : "shared"
@@ -176,7 +164,7 @@ function buildResponsibilityData(svgDocument) {
   }
 }
 
-function buildAnalysisLayerData(svgDocument) {
+function buildAnalysisLayerData(svgDocument, data) {
   const rows = [...svgDocument.querySelectorAll("g[id^='Row']")];
 
   for (const layer of analysisLayerDefinitions) {
@@ -187,7 +175,7 @@ function buildAnalysisLayerData(svgDocument) {
       const match = group.id.match(/^(.*)\s+(\d+)$/);
       if (!match || match[1] !== layer.itemName) continue;
       const stage = Number(match[2]);
-      if (stage < 1 || stage > stageTotal) continue;
+      if (stage < 1 || stage > data.stageTotal) continue;
 
       const labels = [...group.querySelectorAll("path[id]")]
         .map((path) => normalizeSvgLabel(path.id))
@@ -209,47 +197,89 @@ function buildAnalysisLayerData(svgDocument) {
         item = { heading: opportunity[0] || "Opportunity", details: opportunity.slice(1) };
       }
 
-      analysisLayerData[layer.key][stage] = item;
+      data.analysisLayerData[layer.key][stage] = item;
     }
   }
 }
 
+// Read the stage count from stage header groups and lane cells, e.g. "Stage 7" or "Patient – stage 7".
+function detectStageTotal(svgDocument) {
+  let highest = 0;
+  for (const group of svgDocument.querySelectorAll("g[id]")) {
+    const match = group.id.match(/(?:^|\s)stage\s+(\d+)$/i);
+    if (match) highest = Math.max(highest, Number(match[1]));
+  }
+  return highest || defaultStageTotal;
+}
+
+// Use the "Stage N" header text when present; multi-line titles are split across paths.
+function readStageTitle(svgDocument, stage) {
+  const group = [...svgDocument.querySelectorAll("g[id]")].find((item) => item.id === `Stage ${stage}`);
+  if (!group) return "";
+  const title = [...group.querySelectorAll("path[id]")]
+    .map((item) => normalizeSvgLabel(item.id.replace(/\s+/g, " ")))
+    .filter((text) => text && !/^(?:Vector|XMLID|clipPath|mask|pattern)/i.test(text))
+    .join(" ");
+  return title.replace(/^\d+\.\s*/, "");
+}
+
 // Convert SVG lanes and rows into the model used by the interactive board.
-function buildSourceData(svgDocument) {
+function buildSourceData(svgDocument, region) {
+  const stageCount = detectStageTotal(svgDocument);
   const lanes = [...svgDocument.querySelectorAll("g[id^='Lane']")];
+  const data = {
+    stageTotal: stageCount,
+    roleNames: lanes.map((lane) => normalizeSvgLabel(lane.id).replace(/^Lane\s*[–—-]?\s*/, "") || lane.id),
+    stageTitles: Array.from({ length: stageCount + 1 }, (_, stage) => stage === 0
+      ? ""
+      : region.stageTitles?.[stage] || readStageTitle(svgDocument, stage)),
+    roleEvents: lanes.map(() => Array.from({ length: stageCount + 1 }, () => [])),
+    responsibilityByStage: Array(stageCount + 1).fill(null),
+    analysisLayerData: Object.fromEntries(
+      analysisLayerDefinitions.map((layer) => [layer.key, Array(stageCount + 1).fill(null)])
+    )
+  };
+
   lanes.forEach((lane, laneIndex) => {
     const stageGroups = [...lane.children].filter((group) => /stage\s+\d+/i.test(group.id));
     for (const group of stageGroups) {
       const match = group.id.match(/stage\s+(\d+)/i);
       if (!match) continue;
       const stage = Number(match[1]);
-      if (stage < 1 || stage > stageTotal) continue;
+      if (stage < 1 || stage > stageCount) continue;
 
       const touchpoints = [...group.children].filter((item) => item.id.startsWith("Touchpoint"));
       const workarounds = [...group.children].filter((item) => item.id.startsWith("Workaround"));
       const failures = [...group.children].filter((item) => item.id.startsWith("Failure point"));
 
-      touchpoints.forEach((item) => roleEvents[laneIndex][stage].push(makeActivityEvent(item)));
-      failures.forEach((item, index) => roleEvents[laneIndex][stage].push(makeFrictionEvent(item, workarounds[index])));
-      workarounds.slice(failures.length).forEach((item) => roleEvents[laneIndex][stage].push(makeWorkaroundEvent(item)));
+      touchpoints.forEach((item) => data.roleEvents[laneIndex][stage].push(makeActivityEvent(item)));
+      failures.forEach((item, index) => data.roleEvents[laneIndex][stage].push(makeFrictionEvent(item, workarounds[index])));
+      workarounds.slice(failures.length).forEach((item) => data.roleEvents[laneIndex][stage].push(makeWorkaroundEvent(item)));
     }
   });
-  buildResponsibilityData(svgDocument);
-  buildAnalysisLayerData(svgDocument);
+  buildResponsibilityData(svgDocument, data);
+  buildAnalysisLayerData(svgDocument, data);
+  return data;
+}
+
+function applyRegionData(data) {
+  ({ roleNames, stageTotal, stageTitles, roleEvents, responsibilityByStage, analysisLayerData } = data);
 }
 
 function renderStageNav() {
-  stageNav.replaceChildren();
-  for (let stage = 0; stage <= stageTotal; stage += 1) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "stage-button";
-    button.textContent = stage === 0 ? "Start" : String(stage).padStart(2, "0");
-    button.setAttribute("aria-label", stage === 0 ? "Journey start" : `Go to stage ${stage}: ${stageTitles[stage] || "Referral stage"}`);
-    button.setAttribute("aria-current", stage === currentStage ? "step" : "false");
-    button.disabled = !ready;
-    button.addEventListener("click", () => setStage(stage));
-    stageNav.append(button);
+  for (const stageNav of stageNavs) {
+    stageNav.replaceChildren();
+    for (let stage = 0; stage <= stageTotal; stage += 1) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "stage-button";
+      button.textContent = stage === 0 ? "Start" : String(stage).padStart(2, "0");
+      button.setAttribute("aria-label", stage === 0 ? "Journey start" : `Go to stage ${stage}: ${stageTitles[stage] || "Referral stage"}`);
+      button.setAttribute("aria-current", stage === currentStage ? "step" : "false");
+      button.disabled = !ready;
+      button.addEventListener("click", () => setStage(stage));
+      stageNav.append(button);
+    }
   }
 }
 
@@ -596,25 +626,32 @@ function scheduleLinks() {
 
 // Keep progress, navigation, and board status synchronized with journey state.
 function updateControls() {
-  document.getElementById("progress-label").textContent = currentStage === 0
+  const label = currentStage === 0
     ? "Ready to begin"
     : currentStage === stageTotal ? "Journey complete" : `Stage ${currentStage} in progress`;
-  progressNumber.innerHTML = `${String(currentStage).padStart(2, "0")} <small>/ ${stageTotal}</small>`;
-  progressBar.style.width = `${currentStage / stageTotal * 100}%`;
-  progressTrack.setAttribute("aria-valuenow", String(currentStage));
-  previousButton.disabled = !ready || currentStage === 0;
-  nextButton.disabled = !ready || currentStage === stageTotal;
-  nextButton.innerHTML = currentStage === 0
-    ? 'Begin journey <span aria-hidden="true">→</span>'
-    : currentStage === stageTotal ? "Journey complete" : 'Next stage <span aria-hidden="true">→</span>';
-  boardStatus.textContent = currentStage === 0
-    ? "Select Begin journey to add the first stage."
-    : `${currentStage} of ${stageTotal} stages rendered · ${matrixGrid.querySelectorAll(".event-card").length} journey items`;
+  for (const el of progressLabels) el.textContent = label;
+  for (const el of progressNumbers) el.innerHTML = `${String(currentStage).padStart(2, "0")} <small>/ ${stageTotal}</small>`;
+  for (const track of progressTracks) {
+    track.firstElementChild.style.width = `${currentStage / stageTotal * 100}%`;
+    track.setAttribute("aria-valuemax", String(stageTotal));
+    track.setAttribute("aria-valuenow", String(currentStage));
+  }
+  for (const button of previousButtons) button.disabled = !ready || currentStage === 0;
+  for (const button of nextButtons) {
+    button.disabled = !ready || currentStage === stageTotal;
+    button.innerHTML = currentStage === 0
+      ? 'Begin journey <span aria-hidden="true">→</span>'
+      : currentStage === stageTotal ? "Journey complete" : 'Next stage <span aria-hidden="true">→</span>';
+  }
+  if (ready) boardStatus.textContent = "";
+  boardControls.hidden = currentStage === 0;
 
-  for (const button of stageNav.children) {
-    const stage = button.textContent === "Start" ? 0 : Number(button.textContent);
-    button.classList.toggle("done", stage > 0 && stage <= currentStage);
-    button.setAttribute("aria-current", stage === currentStage ? "step" : "false");
+  for (const stageNav of stageNavs) {
+    for (const button of stageNav.children) {
+      const stage = button.textContent === "Start" ? 0 : Number(button.textContent);
+      button.classList.toggle("done", stage > 0 && stage <= currentStage);
+      button.setAttribute("aria-current", stage === currentStage ? "step" : "false");
+    }
   }
 }
 
@@ -660,9 +697,9 @@ function scrollStageIntoView() {
   }
 }
 
-nextButton.addEventListener("click", () => setStage(currentStage + 1));
-previousButton.addEventListener("click", () => setStage(currentStage - 1));
-document.getElementById("reset-button").addEventListener("click", () => {
+for (const button of nextButtons) button.addEventListener("click", () => setStage(currentStage + 1));
+for (const button of previousButtons) button.addEventListener("click", () => setStage(currentStage - 1));
+for (const button of resetButtons) button.addEventListener("click", () => {
   setStage(0);
   board.scrollTo({ left: 0, top: 0, behavior: "smooth" });
 });
@@ -681,26 +718,71 @@ document.getElementById("zoom-out").addEventListener("click", () => {
 });
 window.addEventListener("resize", scheduleLinks);
 
-// Fetch and parse the SVG before enabling the journey controls.
-async function loadJourney() {
+// Fetch and parse a region's SVG before enabling the journey controls.
+async function loadRegion(region) {
+  const token = ++loadToken;
+  activeRegion = region;
+  ready = false;
+  currentStage = 0;
+  renderMatrix();
+  board.scrollTo({ left: 0, top: 0 });
+  document.title = `${region.name} referral journey`;
+  boardStatus.textContent = `Loading ${region.name} pathway…`;
+  renderStageNav();
+  updateControls();
+
   try {
-    const sourcePath = encodeURIComponent("northumbria-regional-map (1) 1 (1).svg");
-    const response = await fetch(sourcePath);
-    if (!response.ok) throw new Error(`SVG request failed with ${response.status}`);
-    const source = await response.text();
-    const parsed = new DOMParser().parseFromString(source, "image/svg+xml");
-    if (parsed.querySelector("parsererror")) throw new Error("SVG could not be parsed");
-    buildSourceData(parsed);
+    let data = regionCache.get(region.id);
+    if (!data) {
+      const response = await fetch(encodeURI(region.svg));
+      if (!response.ok) throw new Error(`SVG request failed with ${response.status}`);
+      const source = await response.text();
+      const parsed = new DOMParser().parseFromString(source, "image/svg+xml");
+      if (parsed.querySelector("parsererror")) throw new Error("SVG could not be parsed");
+      data = buildSourceData(parsed, region);
+      regionCache.set(region.id, data);
+    }
+    if (token !== loadToken) return;
+    applyRegionData(data);
     ready = true;
+    emptyIndex.textContent = `01—${String(stageTotal).padStart(2, "0")}`;
     renderStageNav();
     updateControls();
-    boardStatus.textContent = "Select Begin journey to add the first stage.";
   } catch (error) {
-    boardStatus.textContent = "The pathway content could not be loaded.";
-    console.error("Unable to load referral journey", error);
+    if (token !== loadToken) return;
+    boardStatus.textContent = `The ${region.name} pathway content could not be loaded.`;
+    console.error(`Unable to load ${region.name} referral journey`, error);
   }
+}
+
+function findRegion(id) {
+  return regions.find((region) => region.id === id) || regions[0];
+}
+
+function initRegions() {
+  if (!regions.length) {
+    boardStatus.textContent = "No regions are configured in regions/regions.js.";
+    return;
+  }
+  for (const region of regions) {
+    const option = document.createElement("option");
+    option.value = region.id;
+    option.textContent = region.name;
+    regionSelect.append(option);
+  }
+  regionSelect.disabled = regions.length < 2;
+  const initial = findRegion(new URLSearchParams(location.search).get("region"));
+  regionSelect.value = initial.id;
+  regionSelect.addEventListener("change", () => {
+    const region = findRegion(regionSelect.value);
+    const url = new URL(location.href);
+    url.searchParams.set("region", region.id);
+    history.replaceState(null, "", url);
+    loadRegion(region);
+  });
+  loadRegion(initial);
 }
 
 renderStageNav();
 updateControls();
-loadJourney();
+initRegions();

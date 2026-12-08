@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -8,7 +8,7 @@
   <meta name="description" content="An interactive, stage-by-stage view of the referral pathway across the teams involved in a patient's care.">
   <meta property="og:title" content="Animated referral map">
   <meta property="og:description" content="An interactive, stage-by-stage view of the referral pathway across the teams involved in a patient's care.">
-  <link rel="stylesheet" href="journey.css?v=15">
+  <link rel="stylesheet" href="journey.css?v=20">
 </head>
 <body>
   <main class="journey-app" id="journey-app">
@@ -17,6 +17,7 @@
         <img class="brand-logo" src="assets/nhs-logo.jpg" alt="NHS" width="291" height="116">
         <h1 id="page-title">Referral Pathway Map</h1>
         <p class="intro-copy">Follow the patient's journey across the teams involved in their care.</p>
+        <p class="intro-copy">Click on the + cards for more information</p>
       </div>
       <div class="journey-progress" aria-live="polite">
         <span class="progress-label">Ready to begin</span>
@@ -103,7 +104,7 @@
     </section>
   </main>
 
-  <script src="regions/regions.js"></script>
-  <script src="journey.js?v=10" defer></script>
+  <script src="regions/regions.js?v=2"></script>
+  <script src="journey.js?v=16" defer></script>
 </body>
 </html>

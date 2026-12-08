@@ -1,18 +1,6 @@
 const regions = window.JOURNEY_REGIONS || [];
 const defaultStageTotal = 10;
-const sourceTagColors = {
-  EPR: "epr",
-  PH: "phone",
-  APP: "app",
-  LTR: "letter",
-  EML: "email",
-  ICE: "ice",
-  PAS: "pas",
-  XLS: "spreadsheet",
-  SOM: "somerset",
-  CCS: "ccs",
-  RTT: "rtt"
-};
+// Short display names for a few system label codes used in the SVGs.
 const sourceTagLabels = {
   PH: "Phone",
   LTR: "Letter",
@@ -72,6 +60,16 @@ function normalizeSvgLabel(value) {
   return `Anecdotal - user ${count} ${count === "1" ? "session" : "sessions"}`;
 }
 
+// System labels sit inside an "icon <full system name>" group whose first shape carries the key colour.
+function readSourceTag(path, text) {
+  const icon = path.closest('g[id^="icon "]');
+  const label = sourceTagLabels[text] || text;
+  if (!icon) return { label, description: "", color: "" };
+  const description = normalizeSvgLabel(icon.id).replace(/^icon\s+/, "");
+  const swatch = [...icon.querySelectorAll("[fill]")].find((shape) => shape !== path && /^#[0-9a-f]{6}$/i.test(shape.getAttribute("fill")));
+  return { label, description, color: swatch ? swatch.getAttribute("fill") : "" };
+}
+
 function parseGroupText(group, defaultSection) {
   const content = { activity: [], friction: [], workaround: [], consequence: [], tags: [] };
   let section = defaultSection;
@@ -93,8 +91,8 @@ function parseGroupText(group, defaultSection) {
       section = "consequence";
       continue;
     }
-    if (/^[A-Z0-9 _./-]{2,12}$/.test(text)) {
-      content.tags.push(text);
+    if (/^[A-Z0-9 _./-]{2,12}$/.test(text) && path.closest('g[id^="icon "]')) {
+      content.tags.push(readSourceTag(path, text));
       continue;
     }
     content[section].push(text);
@@ -286,18 +284,37 @@ function renderStageNav() {
   }
 }
 
-// Add source-system labels to cards when they are present in the SVG.
+// Add system labels to cards; each shows its full system name on hover or keyboard focus.
 function appendSourceTags(container, labels) {
   if (!labels?.length) return;
   const tags = document.createElement("div");
   tags.className = "source-tags";
-  for (const text of labels) {
+  for (const { label, description, color } of labels) {
     const tag = document.createElement("span");
-    tag.className = `source-tag--${sourceTagColors[text] || "neutral"}`;
-    tag.textContent = sourceTagLabels[text] || text;
+    tag.className = "source-tag";
+    tag.textContent = label;
+    if (color) {
+      tag.style.setProperty("--tag-bg", color);
+      tag.style.setProperty("--tag-fg", isLightColor(color) ? "#0b1f33" : "#fff");
+    }
+    if (description) {
+      tag.tabIndex = 0;
+      tag.setAttribute("aria-label", `${label}: ${description}`);
+      const tip = document.createElement("span");
+      tip.className = "source-tag-tip";
+      tip.setAttribute("role", "tooltip");
+      tip.textContent = description;
+      tag.append(tip);
+    }
     tags.append(tag);
   }
   container.append(tags);
+}
+
+function isLightColor(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4));
+  return .2126 * r + .7152 * g + .0722 * b > .35;
 }
 
 // Build an event card, including expandable friction details.
@@ -315,7 +332,13 @@ function appendEventCard(event, stage) {
     const title = document.createElement("span");
     title.className = "event-title";
     title.textContent = event.title;
-    summary.append(kind, title);
+    const hint = document.createElement("span");
+    hint.className = "event-hint";
+    hint.setAttribute("aria-hidden", "true");
+    const tones = event.sections.map((section) => section.tone);
+    hint.dataset.label = tones.includes("workaround") ? "Click for workarounds"
+      : tones.includes("consequence") ? "Click for consequences" : "Click to see more";
+    summary.append(kind, title, hint);
     card.append(summary);
 
     const content = document.createElement("div");
@@ -351,19 +374,21 @@ function appendEventCard(event, stage) {
   return card;
 }
 
+// Responsibility cards are always expanded, headed e.g. "Responsibility: Shared / assumed".
 function appendResponsibilityCard(responsibility, stage) {
-  const card = document.createElement("details");
+  const card = document.createElement("article");
   card.className = `responsibility-card ${responsibility.tone}`;
   card.dataset.stage = String(stage);
 
-  const summary = document.createElement("summary");
-  summary.textContent = responsibility.header;
-  card.append(summary);
+  const heading = document.createElement("h4");
+  heading.className = "responsibility-heading";
+  const level = responsibility.header.trim().toLowerCase();
+  heading.textContent = `Responsibility: ${level.charAt(0).toUpperCase()}${level.slice(1)}`;
+  card.append(heading);
 
   const body = document.createElement("p");
   body.textContent = responsibility.body;
   card.append(body);
-  card.addEventListener("toggle", scheduleLinks);
   return card;
 }
 
@@ -429,7 +454,7 @@ function appendAnalysisLane() {
     trigger.type = "button";
     trigger.dataset.stage = String(stage);
     trigger.setAttribute("aria-expanded", String(openAnalysisStage === stage));
-    trigger.textContent = "Analysis +";
+    trigger.textContent = "Click for analysis +";
     trigger.setAttribute("aria-label", `Show analysis for stage ${stage}`);
     summary.append(trigger);
   }
@@ -452,7 +477,7 @@ function appendAnalysisLane() {
     for (const button of lane.querySelectorAll(".analysis-lane-trigger")) {
       const selected = Number(button.dataset.stage) === openAnalysisStage;
       button.setAttribute("aria-expanded", String(selected));
-      button.textContent = selected ? "Analysis −" : "Analysis +";
+      button.textContent = selected ? "Hide analysis −" : "Click for analysis +";
     }
 
     if (openAnalysisStage !== 0) {
@@ -595,7 +620,8 @@ function drawLinks() {
   linksSvg.replaceChildren();
 
   const lanes = new Map();
-  for (const event of matrixGrid.querySelectorAll(".event-card")) {
+  // Only the main activity (blue) cards are linked; friction points and workarounds hang off them.
+  for (const event of matrixGrid.querySelectorAll(".event-card.static:not(.workaround-card)")) {
     const lane = event.closest(".matrix-cell")?.dataset.role;
     if (lane === undefined) continue;
     if (!lanes.has(lane)) lanes.set(lane, []);

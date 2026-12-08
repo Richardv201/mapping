@@ -585,7 +585,8 @@ function getMatrixOffset(element) {
   return { left, top };
 }
 
-// Connect each stage's events to the nearest event in the next populated stage.
+// Connect each stage's events to the nearest event in the next populated stage of the same lane,
+// so connectors never cross between swimlanes.
 function drawLinks() {
   if (matrix.hidden) return;
   linksSvg.setAttribute("width", String(matrix.offsetWidth));
@@ -593,30 +594,39 @@ function drawLinks() {
   linksSvg.setAttribute("viewBox", `0 0 ${matrix.offsetWidth} ${matrix.offsetHeight}`);
   linksSvg.replaceChildren();
 
-  const allEvents = [...matrixGrid.querySelectorAll(".event-card")];
-  for (let stage = 1; stage < currentStage; stage += 1) {
-    const from = allEvents.filter((event) => Number(event.dataset.stage) === stage);
-    const to = allEvents.filter((event) => Number(event.dataset.stage) > stage);
-    if (!from.length || !to.length) continue;
-    const nextStage = Math.min(...to.map((event) => Number(event.dataset.stage)));
-    const nextEvents = to.filter((event) => Number(event.dataset.stage) === nextStage);
+  const lanes = new Map();
+  for (const event of matrixGrid.querySelectorAll(".event-card")) {
+    const lane = event.closest(".matrix-cell")?.dataset.role;
+    if (lane === undefined) continue;
+    if (!lanes.has(lane)) lanes.set(lane, []);
+    lanes.get(lane).push(event);
+  }
 
-    for (const source of from) {
-      const sourcePosition = getMatrixOffset(source);
-      const sourceX = sourcePosition.left + source.offsetWidth;
-      const sourceY = sourcePosition.top + source.offsetHeight / 2;
-      const target = nextEvents.reduce((nearest, candidate) => {
-        const position = getMatrixOffset(candidate);
-        const y = position.top + candidate.offsetHeight / 2;
-        return Math.abs(y - sourceY) < nearest.distance ? { element: candidate, distance: Math.abs(y - sourceY) } : nearest;
-      }, { element: nextEvents[0], distance: Infinity }).element;
-      const targetPosition = getMatrixOffset(target);
-      const targetX = targetPosition.left;
-      const targetY = targetPosition.top + target.offsetHeight / 2;
-      const curve = Math.max(18, (targetX - sourceX) * .45);
-      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("d", `M ${sourceX} ${sourceY} C ${sourceX + curve} ${sourceY}, ${targetX - curve} ${targetY}, ${targetX} ${targetY}`);
-      linksSvg.append(path);
+  for (const laneEvents of lanes.values()) {
+    for (let stage = 1; stage < currentStage; stage += 1) {
+      const from = laneEvents.filter((event) => Number(event.dataset.stage) === stage);
+      const to = laneEvents.filter((event) => Number(event.dataset.stage) > stage);
+      if (!from.length || !to.length) continue;
+      const nextStage = Math.min(...to.map((event) => Number(event.dataset.stage)));
+      const nextEvents = to.filter((event) => Number(event.dataset.stage) === nextStage);
+
+      for (const source of from) {
+        const sourcePosition = getMatrixOffset(source);
+        const sourceX = sourcePosition.left + source.offsetWidth;
+        const sourceY = sourcePosition.top + source.offsetHeight / 2;
+        const target = nextEvents.reduce((nearest, candidate) => {
+          const position = getMatrixOffset(candidate);
+          const y = position.top + candidate.offsetHeight / 2;
+          return Math.abs(y - sourceY) < nearest.distance ? { element: candidate, distance: Math.abs(y - sourceY) } : nearest;
+        }, { element: nextEvents[0], distance: Infinity }).element;
+        const targetPosition = getMatrixOffset(target);
+        const targetX = targetPosition.left;
+        const targetY = targetPosition.top + target.offsetHeight / 2;
+        const curve = Math.max(18, (targetX - sourceX) * .45);
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", `M ${sourceX} ${sourceY} C ${sourceX + curve} ${sourceY}, ${targetX - curve} ${targetY}, ${targetX} ${targetY}`);
+        linksSvg.append(path);
+      }
     }
   }
 }
